@@ -10,6 +10,8 @@ name = "makaronjy-api"
 main = "worker/index.js"
 compatibility_date = "2024-01-01"
 compatibility_flags = ["nodejs_compat"]
+# يحافظ على المتغيرات المضبوطة من اللوحة عند النشر عبر wrangler
+keep_vars = true
 
 # ───────────────────────────────────────────
 #  إعدادات النشر
@@ -38,7 +40,9 @@ RATE_LIMIT_PER_MINUTE = 100     # غير مستخدم — الكود يثبّت 
 
 # مدة صلاحية JWT (بالثواني) - 7 أيام  ✅ هذا مقروء فعلاً
 JWT_DURATION = 604800
-    "TRACK_REQUIRE_SIG": "1"
+# ✅ فرض توقيع رابط التتبع (مقروء في الكود) — بصيغة TOML صحيحة
+TRACK_REQUIRE_SIG = "1"
+
 # ───────────────────────────────────────────
 #  المراقبة والسجلات (Observability)
 #  ⚠️ مهم: هذا القسم يمنع لوحة التحكم من فقدان
@@ -106,7 +110,7 @@ crons = [
 # ───────────────────────────────────────────
 #  إعدادات البيئة المختلفة
 #
-#  ⚠️⚠️ تحذير مهم جداً ⚠️⚠️
+#  ⚠️⚠️ تحذير مهم جداً ⚠️️
 #  في Wrangler البيئات المسماة لا ترث bindings المستوى الأعلى.
 #  أي أن النشر بـ:  npx wrangler deploy --env production
 #  سينشئ ووركر بلا DB ولا IMAGES ولا BACKUPS ولا KV
@@ -148,8 +152,8 @@ vars = { ENVIRONMENT = "production", LIVE_MODE = "polling" }
 #         .reduce((s,b)=>s+b.toString(16).padStart(2,'0'),'')
 #
 #     احفظ الناتج خارج الجوال (مدير كلمات مرور / ورقة).
-#     الاستخدام عند الحاجة:
-#       /api/recover-owner?key=<سرك>&new=NewPass123
+#     الاستخدام عند الحاجة (POST وليس GET):
+#       fetch('/api/recover-owner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:'<سرك>',new:'NewPass123'})})
 #
 #  هذه الأسرار تُخزن مشفرة في Cloudflare
 #  ولا يمكن لأحد رؤيتها (حتى أنت)
