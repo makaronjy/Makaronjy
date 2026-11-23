@@ -187,3 +187,4 @@ export default{
  }
 };
 // ===== END worker/index.js (v3.3) =====
+
