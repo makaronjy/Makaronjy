@@ -16,7 +16,7 @@ function allowedNext(o){if(o.status==='ready'){if(o.order_type==='pickup')return
 function allowedRolesFor(o,n){if(n==='delivered'&&o.order_type==='pickup')return['supervisor','super_admin'];if(n==='ready'&&o.status==='driver_assigned')return['driver','supervisor','super_admin'];return STATUS_ROLES[n]||[];}
 function statusTextFor(o){if(o.order_type==='pickup'){if(o.status==='ready')return STATUS_TEXT.ready_pickup;if(o.status==='delivered')return STATUS_TEXT.delivered_pickup;}return STATUS_TEXT[o.status]||o.status;}
 function corsH(env){const h={'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization','Access-Control-Max-Age':'86400','X-Content-Type-Options':'nosniff','Vary':'Origin'};const o=env.SITE_URL||'';if(o){h['Access-Control-Allow-Origin']=o;h['Access-Control-Allow-Credentials']='true';}else{h['Access-Control-Allow-Origin']='*';}return h;}
-function sessCookie(env token maxAge){return COOKIE_NAME+'='+token+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age='+maxAge;}
+function sessCookie(env,token,maxAge){return COOKIE_NAME+'='+token+'; HttpOnly; Secure; SameSite=None; Path=/; Max-Age='+maxAge;}
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json',...CORS_HEADERS}});}
 function error(message,status=400,details=null){const b={error:message};if(details)b.details=details;return json(b,status);}
 function sanitize(str){if(!str||typeof str!=='string')return'';return str.replace(/[<>]/g,'').replace(/javascript:/gi,'').replace(/on\w+=/gi,'').trim().slice(0,1000);}
@@ -104,7 +104,6 @@ export default{
  async fetch(request,env,ctx){
   const url=new URL(request.url);const path=url.pathname;const method=request.method;
   if(method==='OPTIONS')return new Response(null,{headers:corsH(env)});
-  // CSRF: عمليات mutative عبر الكوكي تتطلب Origin مطابقاً
   if(cookieAuthOn(env)&&['POST','PUT','DELETE'].includes(method)){
    const bearer=(request.headers.get('Authorization')||'').startsWith('Bearer ');
    const hasCookie=(request.headers.get('Cookie')||'').includes(COOKIE_NAME+'=');
@@ -159,9 +158,8 @@ export default{
          else if(path==='/api/img/purge'&&method==='POST')resp=await handleTrashPurgeOne(request,env);
          else if(path==='/api/img'&&method==='GET')resp=await handleImgList(request,env);
          else if(path.startsWith('/api/img/')){const key=decodeURIComponent(path.slice(9));if(!key)resp=error('مفتاح الصورة مطلوب',400);else if(method==='GET')resp=await handleImgServe(key,env);else if(method==='PUT')resp=await handleImgPut(request,env,key);else if(method==='DELETE')resp=await handleImgDelete(request,env,key);else resp=error('Not found',404);}
-         else resp=error('Not found',404);}}}}}
+         else resp=error('Not found',404);}}}}}}
   }catch(e){console.error('Worker error:',e);resp=error('Internal server error: '+e.message,500);}
-  // CORS مركزي: أصل موقعك + credentials للكوكي
   const h=new Headers(resp.headers);const ch=corsH(env);for(const k in ch)h.set(k,ch[k]);
   return new Response(resp.body,{status:resp.status,headers:h});
  },
@@ -187,4 +185,3 @@ export default{
  }
 };
 // ===== END worker/index.js (v3.3) =====
-
