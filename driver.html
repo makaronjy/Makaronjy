@@ -24,7 +24,7 @@ const REFRESH_MS=10000;
 const TIME_REFRESH_MS=5000;
 const LIVE_REFRESH_MS=60000;
 const DATA_TTL_MS=60000;
-let JWT=localStorage.getItem('mk_driver_jwt')||'';
+let AUTHED=false;
 let ME=null;
 try{ME=JSON.parse(localStorage.getItem('mk_driver_me')||'null');}catch(e){}
 let ORDERS=[],POOL=[],MY_LOC=null,photoForOrder=null,LAST_DELIVERED=null,MENU_DATA=null,MENU_LOADING=null,MENU_STAMP=0,SETTINGS_LOADING=null,SETTINGS_STAMP=0;
@@ -35,7 +35,7 @@ function refreshTimeAgo(){document.querySelectorAll('.tm[data-time]').forEach(fu
 function tmBadge(ts){const dt=parseServerDate(ts);return '<span class="tm '+timeClass(dt)+'" data-time="'+esc(ts)+'">'+timeAgo(dt)+'</span>';}
 async function loadMenu(force){const fresh=MENU_DATA&&(Date.now()-MENU_STAMP<DATA_TTL_MS);if(!force&&fresh)return MENU_DATA;if(MENU_LOADING)return MENU_LOADING;MENU_LOADING=(async function(){try{const r=await fetch(API+'/api/data/menu',{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&Array.isArray(j.menu)&&j.menu.length){MENU_STAMP=Date.now();return j.menu;}}}catch(e){}try{const r2=await fetch('menu.js',{cache:'no-store'});if(r2.ok){const text=await r2.text();const match=text.match(/window\.MENU\s*=\s*(\[[\s\S]*?\]);/);if(match){try{const arr=JSON.parse(match[1]);if(Array.isArray(arr)&&arr.length){MENU_STAMP=Date.now();return arr;}}catch(e){}}}}catch(e){}return MENU_DATA||[];})();try{MENU_DATA=await MENU_LOADING;}finally{MENU_LOADING=null;}return MENU_DATA;}
 async function loadSettings(force){const fresh=window.APP_SETTINGS&&(Date.now()-SETTINGS_STAMP<DATA_TTL_MS);if(!force&&fresh)return window.APP_SETTINGS||null;if(SETTINGS_LOADING)return SETTINGS_LOADING;SETTINGS_LOADING=(async function(){try{const r=await fetch(API+'/api/data/settings',{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&j.settings&&typeof j.settings==='object'&&Object.keys(j.settings).length){window.APP_SETTINGS=j.settings;SETTINGS_STAMP=Date.now();return window.APP_SETTINGS;}}}catch(e){}SETTINGS_STAMP=Date.now();return window.APP_SETTINGS||null;})();try{return await SETTINGS_LOADING;}finally{SETTINGS_LOADING=null;}}
-async function refreshLiveData(){try{await Promise.all([loadMenu(false),loadSettings(false)]);if(JWT&&(ORDERS.length||POOL.length||LAST_DELIVERED))renderAll();}catch(e){}}
+async function refreshLiveData(){try{await Promise.all([loadMenu(false),loadSettings(false)]);if(AUTHED&&(ORDERS.length||POOL.length||LAST_DELIVERED))renderAll();}catch(e){}}
 function findMenuById(id){if(!MENU_DATA||!id)return null;for(const sec of MENU_DATA){for(const it of sec.items||[]){if(it.id===id)return it;}}return null;}
 function itemNameL(i){const isEnNow=isEn();if(isEnNow&&i&&i.name_en)return i.name_en;if(!isEnNow&&i&&i.name_ar)return i.name_ar;if(i&&i.id){const live=findMenuById(i.id);if(live){if(isEnNow&&live.en)return live.en;if(!isEnNow&&live.ar)return live.ar;}}return(i?i.name:'');}
 let _cfResolve=null;
@@ -58,9 +58,9 @@ function distKm(la1,lo1,la2,lo2){const R=6371,r=x=>x*Math.PI/180;const dLa=r(la2
 function waOnWay(o){const orderLang=o.lang||'ar';waOpen(o.customer_phone,ttLang(orderLang,'messages.drvOnWay',{customer_name:o.customer_name,driver_name:(ME&&ME.name)||'—',order_number:o.number,total:o.total,track_url:(o.track_url||trackUrl(o.number))}));}
 function waThanks(o){const orderLang=o.lang||'ar';waOpen(o.customer_phone,ttLang(orderLang,'messages.drvThanks',{customer_name:o.customer_name,order_number:o.number}));}
 function waNoGps(o){const orderLang=o.lang||'ar';waOpen(o.customer_phone,ttLang(orderLang,'messages.drvNoGps',{customer_name:o.customer_name,order_number:o.number}));}
-async function api(path,opts){opts=opts||{};const h={'Content-Type':'application/json'};if(JWT)h['Authorization']='Bearer '+JWT;const r=await fetch(API+path,Object.assign({},opts,{headers:h}));const d=await r.json().catch(()=>({}));if(r.status===401){logout();throw new Error(tt('errors.unauthorized'));}if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
-function logout(){JWT='';ME=null;localStorage.removeItem('mk_driver_jwt');localStorage.removeItem('mk_driver_me');document.getElementById('app').classList.add('hidden');document.getElementById('loginScr').classList.remove('hidden');}
-document.getElementById('btnLogin').addEventListener('click',async function(){const u=document.getElementById('inUser').value.trim();const p=document.getElementById('inPass').value;const errBox=document.getElementById('loginErr');errBox.style.display='none';if(!u||!p){errBox.textContent=tt('driver.login.errEmpty');errBox.style.display='block';return;}try{const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:u,password:p})});if(d.user.role!=='driver'){errBox.textContent=tt('driver.login.errNotDriver');errBox.style.display='block';return;}JWT=d.token;ME=d.user;localStorage.setItem('mk_driver_jwt',JWT);localStorage.setItem('mk_driver_me',JSON.stringify(ME));enterApp();}catch(e){errBox.textContent=e.message||tt('driver.login.errFailed');errBox.style.display='block';}});
+async function api(path,opts){opts=opts||{};const h={'Content-Type':'application/json'};const r=await fetch(API+path,Object.assign({},opts,{credentials:'include',headers:h}));const d=await r.json().catch(()=>({}));if(r.status===401){logout();throw new Error(tt('errors.unauthorized'));}if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
+function logout(){AUTHED=false;ME=null;localStorage.removeItem('mk_driver_me');try{fetch(API+'/api/auth/logout',{method:'POST',credentials:'include'});}catch(e){}document.getElementById('app').classList.add('hidden');document.getElementById('loginScr').classList.remove('hidden');}
+document.getElementById('btnLogin').addEventListener('click',async function(){const u=document.getElementById('inUser').value.trim();const p=document.getElementById('inPass').value;const errBox=document.getElementById('loginErr');errBox.style.display='none';if(!u||!p){errBox.textContent=tt('driver.login.errEmpty');errBox.style.display='block';return;}try{const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({username:u,password:p})});if(d.user.role!=='driver'){errBox.textContent=tt('driver.login.errNotDriver');errBox.style.display='block';return;}ME=d.user;AUTHED=true;localStorage.setItem('mk_driver_me',JSON.stringify(ME));enterApp();}catch(e){errBox.textContent=e.message||tt('driver.login.errFailed');errBox.style.display='block';}});
 document.getElementById('btnLogout').addEventListener('click',async function(){const ok=await confirmModal(tt('driver.confirmLogout'),{icon:'🚪',title:tt('common.logout'),yes:tt('common.confirm'),no:tt('common.cancel')});if(ok)logout();});
 function enterApp(){document.getElementById('loginScr').classList.add('hidden');document.getElementById('app').classList.remove('hidden');document.getElementById('hName').textContent=ME?ME.name:'—';load();loadMenu(false);loadSettings(false);}
 async function load(){try{const[d,p]=await Promise.all([api('/api/driver/orders'),api('/api/branch/pool')]);ORDERS=d.orders||[];POOL=p.orders||[];if(p.driver_location)MY_LOC=MY_LOC||{lat:p.driver_location.lat,lng:p.driver_location.lng};document.getElementById('stCount').textContent=(d.stats&&d.stats.delivered_today)||0;document.getElementById('stEarn').textContent=(d.stats&&d.stats.earnings_today)||0;renderAll();}catch(e){toast(e.message);}}
@@ -76,17 +76,17 @@ document.getElementById('activeBox').addEventListener('click',onAction);
 document.getElementById('histBox').addEventListener('click',onAction);
 document.getElementById('poolBox').addEventListener('click',onAction);
 document.getElementById('photoInput').addEventListener('change',async function(){const f=this.files&&this.files[0];this.value='';if(!f||!photoForOrder)return;const o=ORDERS.find(x=>x.id===photoForOrder)||null;let finalBlob=f;try{finalBlob=await compressImage(f,1000,0.65);if(finalBlob.size>f.size)finalBlob=f;}catch(e){finalBlob=f;}try{const b64=await blobToBase64(finalBlob);await api('/api/orders/'+photoForOrder+'/photo',{method:'POST',body:JSON.stringify({photo_base64:b64})});await api('/api/orders/'+photoForOrder+'/status',{method:'PUT',body:JSON.stringify({status:'delivered'})});LAST_DELIVERED=o;const compKB=Math.round(finalBlob.size/1024);toast(tt('driver.actions.deliveredWithPhoto')+' ('+compKB+'KB)',true);photoForOrder=null;load();}catch(err){toast('⚠️ '+err.message);}});
-function sendLocation(){if(!JWT||!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(function(pos){MY_LOC={lat:pos.coords.latitude,lng:pos.coords.longitude};const o=activeOrder();fetch(API+'/api/driver/location',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+JWT},body:JSON.stringify({order_id:o?o.id:null,lat:MY_LOC.lat,lng:MY_LOC.lng})}).then(function(){renderPool();}).catch(function(){});},function(){},{enableHighAccuracy:true,timeout:8000,maximumAge:15000});}
+function sendLocation(){if(!AUTHED||!navigator.geolocation)return;navigator.geolocation.getCurrentPosition(function(pos){MY_LOC={lat:pos.coords.latitude,lng:pos.coords.longitude};const o=activeOrder();fetch(API+'/api/driver/location',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:o?o.id:null,lat:MY_LOC.lat,lng:MY_LOC.lng})}).then(function(){renderPool();}).catch(function(){});},function(){},{enableHighAccuracy:true,timeout:8000,maximumAge:15000});}
 setInterval(sendLocation,30000);
-setInterval(function(){if(JWT&&!document.hidden)load();},REFRESH_MS);
+setInterval(function(){if(AUTHED&&!document.hidden)load();},REFRESH_MS);
 setInterval(function(){if(!document.hidden)refreshTimeAgo();},TIME_REFRESH_MS);
-setInterval(function(){if(JWT&&!document.hidden)refreshLiveData();},LIVE_REFRESH_MS);
-document.addEventListener('visibilitychange',function(){if(!document.hidden&&JWT){load();refreshLiveData();}});
+setInterval(function(){if(AUTHED&&!document.hidden)refreshLiveData();},LIVE_REFRESH_MS);
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&AUTHED){load();refreshLiveData();}});
 window.addEventListener('staff-lang-changed',function(){syncLangUI();renderAll();});
 initStaffI18n({autoLangToggle:false});
 syncLangUI();
-(async function(){await Promise.all([loadMenu(true),loadSettings(true)]);if(JWT&&ME){enterApp();}else{logout();}})();
+(async function(){await Promise.all([loadMenu(true),loadSettings(true)]);if(ME){AUTHED=true;enterApp();}else{logout();}})();
 </script>
 </body>
 </html>
-<!-- ===== END driver.html (v3.2) ===== -->
+<!-- ===== END driver.html (v3.3) ===== -->
