@@ -1,4 +1,4 @@
-/* ===== admin-core.js v6.6 — D1 + R2 + كوكي httpOnly (مرحلة 2‑ب) ===== */
+/* ===== admin-core.js v6.7 — D1 + R2 + كوكي httpOnly + parseJs بدون eval (متوافق CSP) ===== */
 document.addEventListener('touchstart',function(e){if(e.touches.length>1)e.preventDefault();},{passive:false});
 document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preventDefault();},{passive:false});
 ['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();});});
@@ -73,7 +73,8 @@ async function listDir(dirPath){var prefix=String(dirPath||'').replace(/\/?$/,'/
 async function uploadItemImgById(id,file){var path='img/items/'+id+'.png';var res=await compressImage(file,'item');await imgPut(path,res.base64);cmpReport(res,LT('lblItemImg','صورة صنف'));bumpImagesVersion();return path;}
 async function uploadAppImage(path,file){var res=await compressImage(file,'app');await imgPut(path,res.base64);cmpReport(res,LT('lblAppImg','صورة التطبيق'));bumpImagesVersion();return path;}
 async function uploadBannerImg(path,file){var res=await compressImage(file,'banner');await imgPut(path,res.base64);cmpReport(res,LT('lblBannerImg','بانر'));return path;}
-function parseJs(text){if(!text||typeof text!=='string'){throw new Error(LT('jsEmpty','الملف فارغ أو غير صالح'));}var w={window:{}};try{new Function('window',text)(w.window);}catch(e){throw new Error(LT('jsReadFail','خطأ في قراءة الملف: ')+e.message);}return w.window;}
+/* parseJs آمن بدون eval/new Function — يقرأ صيغة window.MENU / window.APP_SETTINGS كـ JSON (متوافق CSP) */
+function parseJs(text){if(!text||typeof text!=='string'){throw new Error(LT('jsEmpty','الملف فارغ أو غير صالح'));}var w={};var m=text.match(/window\.(MENU|APP_SETTINGS)\s*=\s*([\s\S]*?);?\s*$/);if(m){try{var val=JSON.parse(m[2]);if(m[1]==='MENU')w.MENU=val;else w.APP_SETTINGS=val;return w;}catch(e){}}try{var j=JSON.parse(text);if(j&&j.MENU)w.MENU=j.MENU;if(j&&j.APP_SETTINGS)w.APP_SETTINGS=j.APP_SETTINGS;if(j&&!j.MENU&&!j.APP_SETTINGS)w.APP_SETTINGS=j;return w;}catch(e){}throw new Error(LT('jsReadFail','خطأ في قراءة الملف: ')+'صيغة غير مدعومة');}
 function branches(){return STATE.SETTINGS.branches||(STATE.SETTINGS.branches=[]);}
 function brName(b){var n=(ALANG==='ar')?b.nameAr:b.nameEn;return n||('B'+b.num);}
 function findItemAdmin(id){for(var s of STATE.MENU){for(var it of s.items){if(it.id===id)return it;}}return null;}
@@ -139,4 +140,4 @@ var _loadAllOrig=loadAll;
 loadAll=async function(){var r=await _loadAllOrig();migrateBanners();ensureV15Cards();renderBannersAdmin();LAST_MENU=JSON.parse(JSON.stringify(STATE.MENU));LAST_SETTINGS=JSON.parse(JSON.stringify(STATE.SETTINGS));uiApplyAll();renderTrash();try{uiRetranslate();}catch(e){}return r;};
 /* إقلاع ذاتي بالكوكي (بدون توكن مخزّن) */
 (function boot(){try{CFG=JSON.parse(sessionStorage.getItem('mk_admin')||'null');}catch(e){CFG=null;}if(CFG){loadAll().catch(function(e){if(e&&e.http===401||e&&e.http===403){showRenew();}});}})();
-/* ===== END admin-core.js (v6.6) ===== */
+/* ===== END admin-core.js (v6.7) ===== */
