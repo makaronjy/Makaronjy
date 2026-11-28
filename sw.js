@@ -1,13 +1,14 @@
 /* ═══════════════════════════════════════════
-   مكرونجي — Service Worker (v18)
-   v18: • رفع اسم الكاش mk-v18 → حذف الكاش القديم إلزامياً عند التنشيط
-        • التخزين المسبق عبر fetch(cache:'reload') → لا يسحب من كاش HTTP المتصفح
-        • احتياط ignoreSearch عند انقطاع الشبكة → يعمل عبر إصدارات ?v=
-        • إضافة mk-snd.js للأساسيات (مشرف/سائق/تتبع)
-        • شبكة‑أولاً صارم لـ HTML/JS/CSS/JSON + تخزين الناجح فقط
+   مكرونجي — Service Worker (v19)
+   v19: • Web Push: استقبال push وعرض إشعار النظام حتى مغلقاً/مقفل
+        • notificationclick: فتح/تركيز الصفحة الصحيحة
+        • pushsubscriptionchange: تجديد الاشتراك تلقائياً
+        • PUSH_CTX: حفظ دور/فرع/طلب الاشتراك لتجديد صحيح
+        • رفع الكاش mk-v19 (حذف القديم إلزامياً)
+   v18: تخزين مسبق reload + احتياط ignoreSearch + شبكة‑أولاً صارم
    v17: تخزين باسم الصفحة + سلسلة احتياط Promise + لا تخزين فاشل + skipWaiting
    ═══════════════════════════════════════════ */
-const CACHE='mk-v18';
+const CACHE='mk-v19';
 const CORE=[
   'index.html','login.html','supervisor.html','driver.html','track.html',
   'app.js','cloud.js','menu.js','settings.js','i18n.js','i18n-staff.js','mk-snd.js',
@@ -18,6 +19,7 @@ const CORE=[
   'img/logo.png','img/bg.png','img/welcome.png','img/closed.png','img/icon-192.png'
 ];
 const ADMIN_ASSETS=['admin.html','admin-core.js','admin-tabs.js','admin-i18n.js'];
+let PUSH_CTX={role:'customer',branch_id:null,order_number:null};
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>fetch(u,{cache:'reload'}).then(r=>{if(r&&r.ok)return c.put(u,r.clone());}).catch(()=>{})))));
   self.skipWaiting();
@@ -48,9 +50,23 @@ self.addEventListener('fetch',e=>{
   if(/\.(js|css|json)(\?|$)/i.test(url.pathname)){e.respondWith(fetch(req).then(r=>{if(r&&r.ok){const c=r.clone();caches.open(CACHE).then(x=>x.put(req,c));}return r;}).catch(()=>caches.match(req).then(h=>h||caches.match(req,{ignoreSearch:true}))));return;}
   e.respondWith(caches.match(req).then(hit=>hit||fetch(req).then(r=>{if(r&&r.ok){const c=r.clone();caches.open(CACHE).then(x=>x.put(req,c));}return r;})));
 });
+/* ===== v19: Web Push ===== */
+self.addEventListener('push',e=>{
+  let d={};try{d=e.data.json();}catch(err){d={title:'مكرونجي',body:'تحديث جديد'};}
+  e.waitUntil(self.registration.showNotification(d.title||'مكرونجي',{body:d.body||'',icon:'/img/icon-192.png',badge:'/img/icon-192.png',tag:d.tag||'mk',renotify:true,data:{url:d.url||'/'}}));
+});
+self.addEventListener('notificationclick',e=>{
+  e.notification.close();
+  const u=(e.notification.data&&e.notification.data.url)||'/';
+  e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(ws=>{for(let i=0;i<ws.length;i++){if(ws[i].url.indexOf(u)>=0&&'focus' in ws[i])return ws[i].focus();}return clients.openWindow(u);}));
+});
+self.addEventListener('pushsubscriptionchange',e=>{
+  e.waitUntil(fetch('/api/push/vapid-public',{cache:'no-store'}).then(r=>r.json()).then(j=>self.registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:j.publicKey})).then(s=>fetch('/api/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:PUSH_CTX.role,branch_id:PUSH_CTX.branch_id,order_number:PUSH_CTX.order_number,subscription:s.toJSON()})})).catch(()=>{}));
+});
 self.addEventListener('message',e=>{
   if(!e.data)return;
   if(e.data.type==='CLEAR_IMG_CACHE'){caches.open(CACHE).then(c=>c.keys().then(keys=>keys.forEach(k=>{if(k.url.includes('img/items/')||k.url.includes('img/banners/'))c.delete(k);})));return;}
   if(e.data.type==='SKIP_WAITING'){self.skipWaiting();return;}
+  if(e.data.type==='PUSH_CTX'){PUSH_CTX={role:e.data.role||'customer',branch_id:e.data.branch_id||null,order_number:e.data.order_number||null};return;}
 });
-/* ===== END sw.js (v18) ===== */
+/* ===== END sw.js (v19) ===== */
