@@ -1,16 +1,4 @@
-/* =====================================================
-مكرونجي — سكربت التطبيق الرئيسي (app.js)
-v17.0: • الفاحص الحي يطبّق البيانات من أول فحص (منع أسعار قديمة أول 8 ثوانٍ)
-       • تقييد دوامة بانر الصور المفقودة (6 محاولات/5ث → 2/15ث ثم إيقاف نهائي)
-       • checkout() الاحتياطية لم تعد ترسل واتساب صامتاً — تمنع طلبات غير مسجّلة
-       • تهريب كل نصوص المالك (أسماء/عناوين/أوصاف) قبل innerHTML
-       • --mk-bg: متغيّر خلفية البطاقات من R2 (يمهّد لإصلاح style.css)
-v16.1: إصلاح حرج للفاحص الحي (liveBusy كان يبقى عالقاً بعد أول فحص
-       فيتوقف التحديث نهائياً) + تسريع الفحص إلى 8 ثوانٍ
-v16.0: الفاحص الحي من D1 مدمج + الصور من R2 عبر imgUrl
-v15.8: سطر واحد للعنوان + تأكيد عند اختيار الفرع + فقاعة فوق الدبوس
-===================================================== */
-/* ===== استعادة لقطة محلية عند فشل تحميل الملفات ===== */
+/* ===== app.js v17.1 — v17.0 + خطاف اشتراك Push عند نجاح الطلب ===== */
 (function(){
   if(window.MENU && window.APP_SETTINGS) return;
   try{
@@ -35,7 +23,6 @@ function pushGuard(){
   if(guardOn) return;
   try{ history.pushState({rb:1}, ''); guardOn = true; }catch(e){}
 }
-/* ===== Stack للنوافذ: حالة تاريخ + موضع تمرير لكل نافذة ===== */
 let overlayStack = [];
 const LOCK_TYPES = ['detail','featured','sidemenu','fav','slot','welcome'];
 function restoreScroll(y){
@@ -83,6 +70,33 @@ document.addEventListener('DOMContentLoaded', pushGuard);
 window.addEventListener('load', pushGuard);
 window.addEventListener('pageshow', pushGuard);
 function el(id){ return document.getElementById(id); }
+/* ===== v17.1: خطاف اشتراك Push عند نجاح إنشاء الطلب ===== */
+(function(){
+  var _fetch = window.fetch;
+  if(!_fetch) return;
+  window.fetch = function(input, init){
+    var url = (typeof input==='string') ? input : ((input && input.url) || '');
+    var method = (init && init.method) || (input && input.method) || 'GET';
+    var p = _fetch.apply(this, arguments);
+    try{
+      var clean = String(url).split('?')[0];
+      if(/\/api\/orders$/.test(clean) && String(method).toUpperCase()==='POST'){
+        p.then(function(r){
+          try{
+            if(r && r.ok){
+              r.clone().json().then(function(j){
+                if(j && j.order_number && window.MKPUSH && window.MKPUSH.subscribeForOrder){
+                  window.MKPUSH.subscribeForOrder(j.order_number);
+                }
+              }).catch(function(){});
+            }
+          }catch(e){}
+        }).catch(function(){});
+      }
+    }catch(e){}
+    return p;
+  };
+})();
 function toast(msg){
   const t = el('toastMsg');
   if(!t) return;
@@ -131,7 +145,6 @@ function brandize(str){
 function bestSellers(){ return Array.isArray(S().bestSellers) ? S().bestSellers : []; }
 function bestItems(){ return bestSellers().map(id=> findMenuItem(id)).filter(Boolean); }
 function isBestSeller(it){ return bestSellers().includes(it.id); }
-/* ===== v16: الصور من R2 ===== */
 const IMG_BASE = 'https://makaronjy-api.makaronjy.workers.dev/api/img/';
 function imgUrl(p){ return IMG_BASE + p; }
 function itemImgUrl(it){ return it.imgv ? (imgUrl('img/items/' + it.id + '.png') + '?v=' + it.imgv) : null; }
@@ -200,7 +213,6 @@ function itemAvailable(id, brId){
   if(itemSoldOut(it, brId)) return false;
   return itemViewState(sec, it, brId) === 'normal';
 }
-/* ===== خيارات العرض (الوصف والسعرات دائمان) ===== */
 function displayOpts(){
   const d = (S() && S().display) || {};
   return {
@@ -209,7 +221,6 @@ function displayOpts(){
     showCal: true
   };
 }
-/* ===== الإضافات ===== */
 function modsRefs(it){
   if(!it.mods) return [];
   if(Array.isArray(it.mods)){
@@ -250,7 +261,6 @@ function modPriceFor(it, ref){
   const rit = findMenuItem(ref);
   return rit ? rit.prices[0] : 0;
 }
-/* ===== تحديث موضعي لبطاقة إضافة واحدة (بدون وميض) ===== */
 function updateAddOnCard(ref){
   const box = el('dtMods');
   if(!box || !dtState) return;
@@ -266,7 +276,6 @@ function updateAddOnCard(ref){
     ctrl.innerHTML = '<button class="dt-pick" data-mact="inc" data-ref="'+r+'">+</button>';
   }
 }
-/* ===== مفاتيح السلة ===== */
 function cartKey(id, sizeIdx){ return id+'|'+sizeIdx; }
 function keyId(k){ return String(k).split('|')[0]; }
 function keySize(k){ return +String(k).split('|')[1]; }
@@ -377,7 +386,6 @@ function installApp(){
   }
 }
 function closeSheet(){ installSheet.classList.remove('show'); settleOverlay('sheet'); }
-/* ===== أيقونات التواصل ===== */
 const SOC_SVG = {
   instagram:'<svg viewBox="0 0 24 24"><path d="M7.8 2h8.4C19.4 2 22 4.6 22 7.8v8.4a5.8 5.8 0 0 1-5.8 5.8H7.8C4.6 22 2 19.4 2 16.2V7.8A5.8 5.8 0 0 1 7.8 2m-.2 2A3.6 3.6 0 0 0 4 7.6v8.8C4 18.4 5.6 20 7.6 20h8.8a3.6 3.6 0 0 0 3.6-3.6V7.6C20 5.6 18.4 4 16.4 4m.9 2.8a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10m0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/></svg>',
   tiktok:'<svg viewBox="0 0 24 24"><path d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5c-1.42 0-2.6-1.16-2.6-2.6 0-1.72 1.66-3.01 3.37-2.48V9.66c-3.45-.46-6.47 2.22-6.47 5.64 0 3.33 2.76 5.7 5.83 5.7 3.24 0 5.81-2.35 5.81-5.7l.03-6.14c1.15.82 2.53 1.27 3.97 1.27V7.34c-1.28 0-2.46-.55-3.2-1.52z"/></svg>',
@@ -389,7 +397,6 @@ const SOC_SVG = {
   custom:'<svg viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>'
 };
 const SOC_EMOJI = { snapchat:{ch:'👻', bg:'#FFFC00'} };
-/* v17: تهريب كامل (5 محارف) — يُستخدم لكل نص يملكه المالك قبل innerHTML */
 function socEsc(s){
   return String(s==null?'':s)
     .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
@@ -428,7 +435,6 @@ function renderSocial(){
   const ms = el('menuSocial');
   if(ms) ms.innerHTML = html;
 }
-/* ===== إصدار الصور ===== */
 function imagesVersion(){ const s = S(); return (s && s.imagesVersion) || 0; }
 function applyImageVersions(){
   const v = imagesVersion();
@@ -437,13 +443,11 @@ function applyImageVersions(){
     const want = imgUrl(p) + (v ? '?v='+v : '');
     if(im.getAttribute('src') !== want) im.src = want;
   });
-  /* v17: خلفية البطاقات من R2 — تُستهلك عبر var(--mk-bg) في CSS */
   try{
     const bg = imgUrl('img/bg.png') + (v ? '?v='+v : '');
     document.documentElement.style.setProperty('--mk-bg', 'url("' + bg + '")');
   }catch(e){}
 }
-/* ===== شركاء التوصيل: احتياطي مدمج ===== */
 const DEFAULT_DELIVERY_APPS = [
   { id:'d-jahez', nameAr:'جاهز', nameEn:'Jahez', url:'https://jahez.go.link/avE5E', color:'#e30613', img:'img/d-jahez.png' },
   { id:'d-hungerstation', nameAr:'هنقرستيشن', nameEn:'HungerStation', url:'https://hungerstation.go.link/?c=SA&s=c&v=96730', color:'#ffb700', img:'img/d-hungerstation.png' },
@@ -459,7 +463,6 @@ function renderDelivery(){
   if(!box) return;
   if(!d.length){ box.innerHTML = ''; return; }
   const name = x=> currentLang==='ar' ? x.nameAr : (x.nameEn || x.nameAr);
-  /* v17: تهريب أسماء وألوان ومسارات التطبيقات */
   box.innerHTML = `<div class="gd-tiles">${d.map((x,i)=>`<button class="gd-btn" aria-label="${esc(name(x))}" onclick="return openDeliveryApp(event, ${i});">
       <img src="${esc(imgUrl(x.img || 'img/missing.png'))}" alt="${esc(name(x))}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
       <span class="gd-fallback" style="display:none;background:${esc(x.color || '#8e2a4a')}">${esc(name(x).charAt(0))}</span>
@@ -479,7 +482,6 @@ function openDeliveryApp(event, idx){
   }, 1500);
   return false;
 }
-/* ===== أكورديون تطبيقات التوصيل ===== */
 let appsAutoTimer = null;
 function appsZoneOpen(){
   const z = el('otpAppsZone');
@@ -541,7 +543,6 @@ function ensureAppsAccordion(){
   }, true);
 }
 ensureAppsAccordion();
-/* ===== اللغة ===== */
 function applyLang(lang){
   currentLang = lang;
   localStorage.setItem('mk_lang', lang);
@@ -589,7 +590,6 @@ function applyLang(lang){
   setTimeout(()=>{ catsSign = 0; catsPos = 0; cats.scrollLeft = 0; }, 50);
 }
 function toggleLang(){ applyLang(currentLang==='ar' ? 'en' : 'ar'); }
-/* ===== الحالة (داخلية فقط) ===== */
 function updateStatus(){
   const pill = el('statusPill');
   const txt = el('statusText');
@@ -621,7 +621,6 @@ function updateStatus(){
 }
 updateStatus();
 setInterval(updateStatus, 30000);
-/* ===== حالة الإغلاق ===== */
 let closedNoticeShown = false;
 function closedNow(){
   const br = currentBranch() || branches()[0] || null;
@@ -669,7 +668,6 @@ el('closedBtn').addEventListener('click', ()=>{
   if(m) m.scrollIntoView({behavior:'smooth', block:'start'});
 });
 el('closedClose').addEventListener('click', closeClosedNotice);
-/* ===== الإعلان ===== */
 function showAdOnce(){
   const ad = S().ad;
   if(!ad || !ad.enabled) return;
@@ -687,7 +685,6 @@ function showAdOnce(){
   pushOverlay('ad');
 }
 function closeAd(){ el('adModal').classList.remove('show'); settleOverlay('ad'); }
-/* ===== الأكثر مبيعاً ===== */
 let featIndex = 0, featAuto = true, featToken = 0, autoTimeout = null;
 const featImg = el('featImg');
 const featAnim = el('featAnim');
@@ -766,7 +763,6 @@ el('featStage').addEventListener('touchend', e=>{
   if(Math.abs(dx) > 45) manualNav(dx > 0 ? 1 : -1);
   touchX = null;
 }, {passive:true});
-/* ===== شاشة الترحيب ===== */
 let introFinished = false;
 const MIN_INTRO_MS = 7000;
 const firstVisit = !localStorage.getItem('mk_welcome_seen');
@@ -825,7 +821,6 @@ function skipIntro(){
   afterWelcome();
 }
 el('welcome').addEventListener('click', e=>{ if(e.target.id==='welcome') skipIntro(); });
-/* ===== محرك المسارات الدقيقة (OSRM) ===== */
 const OSRM_HOSTS = ['https://routing.openstreetmap.de/routed-car','https://router.project-osrm.org'];
 let routeInfo = {};
 function round3(n){ return Math.round(n*1000)/1000; }
@@ -889,7 +884,6 @@ function withWatchdog(promise, ms){
     promise.then(v=>{ clearTimeout(t); res(v); }, e=>{ clearTimeout(t); rej(e); });
   });
 }
-/* ===== صفحة التفاصيل ===== */
 let dtState = null;
 (function injectDetailCss(){
   const st = document.createElement('style');
@@ -902,7 +896,6 @@ let dtState = null;
     '.dt-ocard{flex:0 0 150px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:.6rem;' +
     'display:flex;flex-direction:column;gap:.35rem;align-items:center;text-align:center;' +
     'box-shadow:0 2px 8px rgba(90,24,48,.06)}' +
-    /* v17: الخلفية من R2 عبر --mk-bg مع احتياطي للمستودع */
     '.dt-oimg{width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;' +
     'background-color:var(--phbg);background-image:var(--mk-bg, url("img/bg.png"));background-size:cover;background-position:center}' +
     '.dt-oimg img{width:100%;height:100%;object-fit:contain;padding:8%;display:block}' +
@@ -1015,7 +1008,6 @@ function renderDetailMods(){
   const ar = (currentLang==='ar');
   const head = ar ? modsTitleAr(it) : modsTitleEn(it);
   const sub = ar ? modsSubAr() : modsSubEn();
-  /* v17: تهريب العناوين وأسماء الأصناف */
   const cards = refs.map(ref=>{
     const rit = findMenuItem(ref);
     const q = dtState.sel[ref] || 0;
@@ -1089,7 +1081,6 @@ function closeDetail(){
   dtState = null;
   settleOverlay('detail');
 }
-/* ===== لوحة المفاتيح والرجوع ===== */
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape' && adShown()){ closeAd(); return; }
   if(e.key==='Escape' && confirmShown()){ resolveConfirm(false); return; }
@@ -1130,7 +1121,6 @@ window.addEventListener('popstate', ()=>{
     pushGuard();
   }
 });
-/* ===== بناء المنيو + بحث ثنائي اللغة ===== */
 const cats = el('cats'), search = el('search'), main = el('menu');
 const searchStats = el('searchStats'), statsCount = el('statsCount');
 let currentSection = 0;
@@ -1165,7 +1155,6 @@ function buildMenu(){
     cats.appendChild(chip);
     const s = document.createElement('section');
     s.className='section'; s.id='sec-'+si;
-    /* v17: تهريب عنوان القسم وأيقونته */
     s.innerHTML = `<h3 class="ribbon"><span class="rib-ico">${esc(sec.i)}</span> ${esc(secTitle)}</h3><div class="${DO.mode==='list'?'listwrap':'grid'}"></div>`;
     const g = s.querySelector('.listwrap, .grid');
     sec.items.forEach((it,ii)=>{
@@ -1188,7 +1177,6 @@ function buildMenu(){
         dar: (it.desc||'').toLowerCase(),
         den: (it.descEn||'').toLowerCase()
       };
-      /* v17: نصوص المالك مهرّبة */
       const nmH = esc(itemName(it));
       const descH = esc(desc);
       const phH = esc(ph);
@@ -1249,7 +1237,6 @@ function buildMenu(){
     });
     main.appendChild(s);
   });
-  /* أزرار تنقل بين الأقسام الظاهرة فقط */
   const secNodes = [...main.querySelectorAll('.section')];
   secNodes.forEach((s, idx)=>{
     if(!secNodes.length) return;
@@ -1282,7 +1269,6 @@ function buildMenu(){
   renderSocial();
 }
 buildMenu();
-/* ===== + / − في الشبكي ===== */
 document.addEventListener('click', e=>{
   const b = e.target.closest('.st'); if(!b) return;
   const step = b.closest('.step');
@@ -1418,7 +1404,6 @@ function clearSearch(){
   });
   showSection(currentSection);
 }
-/* ===== السلة ===== */
 const cart = new Map();
 try{ (JSON.parse(localStorage.getItem('mk_cart'))||[]).forEach(([k,v])=> cart.set(k,v)); }catch(e){}
 function reconcileCart(){
@@ -1481,7 +1466,6 @@ function resolveConfirm(val){
   el('confirmModal').classList.remove('show');
   if(confirmResolve){ const r = confirmResolve; confirmResolve = null; r(val); }
 }
-/* ===== المفضلة ===== */
 const FAV_KEY = 'mk_favs_v1';
 const MAX_FAVS = 3;
 function getFavs(){
@@ -1533,7 +1517,6 @@ function renderFavSheet(){
   let html = '';
   favs.forEach((f, i) => {
     if(f){
-      /* v17: تهريب أسماء الأصناف والمقاسات */
       const preview = f.items.map(xi=>{
         const it = findMenuItem(xi.id);
         if(!it) return null;
@@ -1624,7 +1607,6 @@ el('saveFavBtn').addEventListener('click', openSlotPicker);
 document.querySelectorAll('#slotBtns .slot-btn').forEach(b => {
   b.addEventListener('click', () => saveFavToSlot(+b.dataset.slot));
 });
-/* ===== شريط الأقسام المتحرك ===== */
 let catsDir = 1, catsPauseUntil = 0, catsLast = performance.now(), catsSign = 0;
 let catsPos = 0, catsSynced = false;
 const CATS_SPEED = 28;
@@ -1662,10 +1644,6 @@ function pauseCats(ms){ catsPauseUntil = performance.now() + (ms || 3000); }
 cats.addEventListener('pointerdown', ()=> pauseCats(3000), {passive:true});
 cats.addEventListener('touchstart', ()=> pauseCats(3000), {passive:true});
 cats.addEventListener('wheel', ()=> pauseCats(3000), {passive:true});
-
-/* =====================================================
-   ===== طبقة الترقية v15.4 =====
-===================================================== */
 (function injectUpgradeCss(){
   const st = document.createElement('style');
   st.textContent =
@@ -1692,8 +1670,6 @@ cats.addEventListener('wheel', ()=> pauseCats(3000), {passive:true});
     'border:1.5px solid #ffffff33;border-radius:50px;padding:6px 14px;font-weight:900;font-size:.75rem;font-family:inherit}';
   document.head.appendChild(st);
 })();
-
-/* ===== أنظمة رسوم التوصيل ===== */
 function deliveryFeeMode(){
   const m = S().deliveryFeeMode;
   return (m==='free' || m==='fixed' || m==='perBranch') ? m : 'fixed';
@@ -1712,8 +1688,6 @@ function feeLabel(f){
   const TT = T();
   return (f === 0) ? tt('freeDelivery','مجاني','Free') : (f + ' ' + TT.currency);
 }
-
-/* ===== توست التنبيه العصري ===== */
 let atTimer = null, atOnYes = null;
 function ensureActionToast(){
   if(el('actionToast')) return el('actionToast');
@@ -1756,12 +1730,8 @@ function hideActionToast(){
   clearTimeout(atTimer);
   settleOverlay('toast');
 }
-
-/* ===== نوع الطلب والتوصيل ===== */
 function getOrderMode(){ return localStorage.getItem('mk_order_mode') || 'pickup'; }
 function saveOrderMode(m){ localStorage.setItem('mk_order_mode', m); }
-
-/* ===== قياسات الصف الثابت ===== */
 function refreshStickyMetrics(){
   const tb = document.querySelector('.topbar');
   const sr = el('stickyRow');
@@ -1773,14 +1743,10 @@ function refreshStickyMetrics(){
   r.style.setProperty('--stack-h', (tbH + srH) + 'px');
 }
 window.addEventListener('resize', refreshStickyMetrics);
-
-/* =====================================================
-   ===== الكاروسيل (v17: تقييد دوامة الصور المفقودة) =====
-===================================================== */
 let bnIndex = 0, bnTimer = null, bnTouchX = null;
-const BN_MAX_RETRY = 2;        /* كان 6 */
-const BN_RETRY_MS = 15000;     /* كان 5000 */
-const bnDead = {};             /* مسار → فشل نهائي في هذه الجلسة */
+const BN_MAX_RETRY = 2;
+const BN_RETRY_MS = 15000;
+const bnDead = {};
 function bannersList(){
   if(!Array.isArray(S().banners)) return [];
   return S().banners.filter(b=> b && b.img && b.hidden !== true && !bnDead[imgUrl(b.img)]);
@@ -1861,8 +1827,6 @@ function stopBanners(){ if(bnTimer){ clearInterval(bnTimer); bnTimer = null; } }
     else if(bannersList().length > 1 && !bnTimer) bnTimer = setInterval(()=> goBanner(bnIndex+1, true), 4000);
   });
 })();
-
-/* ===== القائمة الجانبية ===== */
 function smShown(){ return document.body.classList.contains('sm-open'); }
 function openSideMenu(){
   pushOverlay('sidemenu');
@@ -1881,8 +1845,6 @@ function openFavsFromMenu(){
   closeSideMenu();
   openFavSheet();
 }
-
-/* ===== وضع البحث داخل الصف الثابت ===== */
 function searchModeOn(){
   const sr = el('stickyRow');
   return !!sr && sr.classList.contains('searching');
@@ -1904,8 +1866,6 @@ function closeSearchMode(){
   settleOverlay('search');
   refreshStickyMetrics();
 }
-
-/* ===== صفحة نوع الطلب ===== */
 let nearestId = null;
 let otpMap = null, otpMarkers = {};
 function otpShown(){ return el('orderTypePage').classList.contains('show'); }
@@ -1989,7 +1949,6 @@ function renderOtpList(){
   const dirTxt = tt('goBranch','التوجه','Directions');
   const phoneIco = '<svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.36 11.36 0 0 0 3.56.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11.36 11.36 0 0 0 .57 3.56 1 1 0 0 1-.25 1.02l-2.2 2.21z"/></svg>';
   const navIco = '<svg viewBox="0 0 24 24"><path d="M12 2 4.5 20.3l.7.7L12 18l6.8 3 .7-.7z"/></svg>';
-  /* v17: تهريب أسماء الفروع وعناوينها وروابطها */
   box.innerHTML = brs.map(b=>{
     const st = branchStatus(b);
     const ri = routeInfo[b.id];
@@ -2038,7 +1997,6 @@ function requestBranchSelect(id){
     const n = branches().find(x=>x.id===nearestId);
     if(b && n){
       const dTxt = x=> routeInfo[x] ? (routeInfo[x].km.toFixed(1) + ' ' + tt('kmUnit','كم','km')) : '';
-      /* v17: أسماء الفروع مهرّبة قبل innerHTML */
       const msg = '⚠️ ' + tt('notNearestWarn','فرع اختيارك ليس الأقرب لك.','Your chosen branch is not the nearest.') +
         '<br>📍 ' + esc(branchName(b)) + (dTxt(id) ? ' (' + dTxt(id) + ')' : '') +
         '<br>🎯 ' + tt('nearestIs','الأقرب لك:','Your nearest:') + ' ' + esc(branchName(n)) + (dTxt(nearestId) ? ' (' + dTxt(nearestId) + ')' : '');
@@ -2151,7 +2109,6 @@ function confirmOrderType(){
   closeOrderType();
   updateStatus();
 }
-/* توجيه البوابة القديمة */
 let gateMode = null;
 function openGate(mode){
   gateMode = mode || 'switch';
@@ -2166,8 +2123,6 @@ function closeGate(){
   gateMode = null;
 }
 function gateShown(){ return otpShown() || smShown() || searchModeOn() || actionToastShown(); }
-
-/* ===== بطاقة نوع الطلب ===== */
 function refreshOrderCard(){
   const head = el('otHead'), sub = el('otSub');
   if(!head || !sub) return;
@@ -2180,8 +2135,6 @@ function refreshOrderCard(){
     sub.textContent = tt('chooseOrderType','اضغط هنا لاختيار نوع الطلب','Tap to choose order type');
   }
 }
-
-/* ===== شريط الإتمام ===== */
 let barScrollTimer = null;
 function syncBarVisibility(){
   const bar = el('checkoutBar');
@@ -2204,8 +2157,6 @@ function syncBarVisibility(){
     barScrollTimer = setTimeout(()=>{ bar.classList.remove('hide-scroll'); }, 200);
   }, {passive:true});
 })();
-
-/* ===== تحديث السلة + الرسوم ===== */
 function updateCart(){
   const TT = T();
   let count=0, total=0;
@@ -2229,7 +2180,6 @@ function updateCart(){
   const saveBtn = el('saveFavBtn');
   if(saveBtn) saveBtn.style.display = cart.size ? 'block' : 'none';
   const box = el('dItems');
-  /* v17: تهريب اسم الصنف والمقاس والمفتاح */
   box.innerHTML = cart.size ? [...cart.entries()].map(([k,i])=>{
     const it = findMenuItem(i.id);
     if(!it) return '';
@@ -2251,8 +2201,6 @@ function updateCart(){
   refreshSteps();
   try{ localStorage.setItem('mk_cart', JSON.stringify([...cart.entries()])); }catch(e){}
 }
-
-/* ===== السلة فتح/إغلاق ===== */
 function openCart(){
   pushOverlay('cart');
   el('drawer').classList.add('show');
@@ -2265,8 +2213,6 @@ function closeCart(){
   settleOverlay('cart');
   syncBarVisibility();
 }
-
-/* ===== شارة المفضلة ===== */
 function updateFavBadge(){
   const n = getFavs().filter(Boolean).length;
   const badge = el('favCount');
@@ -2277,8 +2223,6 @@ function updateFavBadge(){
   const smB = el('smFavCount');
   if(smB) smB.textContent = n;
 }
-
-/* ===== بطاقة النوع + المخفي ===== */
 function updateBranchFooter(){
   const b = currentBranch();
   const hiddenSpan = el('branchCurrent');
@@ -2286,25 +2230,12 @@ function updateBranchFooter(){
   refreshOrderCard();
   if(otpShown()) refreshOtpTexts();
 }
-
-/* =====================================================
-   ===== v17: حاجز الأمان عند غياب cloud.js =====
-   النسخة القديمة كانت ترسل طلب واتساب غير مسجّل بصمت
-   وتقول «تم بنجاح» — الآن تمنع ذلك وتطلب إعادة التحميل.
-   cloud.js يستبدل هذه الدالة عند تحميله طبيعياً.
-===================================================== */
 function checkout(){
   console.error('[MK CHECKOUT] cloud.js غير محمّل — الإتمام معطّل لمنع طلبات غير مسجّلة في النظام');
   toast(currentLang==='ar'
     ? '⚠️ تعذّر تحميل نظام الطلبات — أعد تحميل الصفحة'
     : '⚠️ Ordering system failed to load — please reload the page');
 }
-
-/* =====================================================
-   ===== v17.0: التحديث الحي من D1 =====
-   الإصلاح الجديد: أول فحص يطبّق البيانات إن اختلفت
-   عمّا هو معروض — يمنع أسعاراً قديمة أول 8 ثوانٍ
-===================================================== */
 const LIVE_API = 'https://makaronjy-api.makaronjy.workers.dev';
 const LIVE_POLL_MS = 8000;
 let liveMenuSnap = null, liveSettingsSnap = null, liveBusy = false;
@@ -2331,8 +2262,6 @@ async function liveCheck(){
     const menu = mj.menu, settings = sj.settings;
     if(!Array.isArray(menu) || !menu.length || !settings || typeof settings !== 'object') return;
     const ms = liveSnap(menu), ss = liveSnap(settings);
-
-    /* ===== v17: الفحص الأول يطبّق فوراً إن اختلف عن المعروض ===== */
     if(liveMenuSnap === null){
       liveMenuSnap = ms; liveSettingsSnap = ss;
       const curMs = liveSnap(window.MENU);
@@ -2340,13 +2269,12 @@ async function liveCheck(){
       if(ms !== curMs || ss !== curSs){
         window.MENU = menu;
         window.APP_SETTINGS = settings;
-        applyLive(true);   /* صامت — لا إشعار عند الإقلاع */
+        applyLive(true);
         try{ if(otpShown()) renderOtpList(); }catch(e){}
         saveLocalSnap();
       }
       return;
     }
-
     const menuChanged = ms !== liveMenuSnap;
     const setChanged  = ss !== liveSettingsSnap;
     if(!menuChanged && !setChanged) return;
@@ -2385,8 +2313,6 @@ setInterval(liveCheck, LIVE_POLL_MS);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) liveCheck(); });
 window.addEventListener('online', liveCheck);
 window.addEventListener('focus', liveCheck);
-
-/* ===== الرجوع الشامل ===== */
 function goHome(){
   if(welcomeShown()){
     introFinished = true;
@@ -2408,8 +2334,6 @@ function goHome(){
   if(confirmShown()) resolveConfirm(false);
   overlayStack.length = 0;
 }
-
-/* ===== الإقلاع ===== */
 (function boot(){
   migrateFavs();
   try{
@@ -2457,4 +2381,4 @@ function goHome(){
     })();
   }
 })();
-/* ===== END app.js (v17.0) ===== */
+/* ===== END app.js (v17.1) ===== */
