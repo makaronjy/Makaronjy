@@ -1,4 +1,4 @@
-/* ===== admin-core.js v7.0 — D1 + R2 + كوكي + Bearer احتياطي + parseJs بدون eval + بطاقة أصوات + Web Push ===== */
+/* ===== admin-core.js v7.1 — D1 + R2 + كوكي + Bearer + parseJs + بطاقة أصوات + Web Push + بانرات إذن ===== */
 document.addEventListener('touchstart',function(e){if(e.touches.length>1)e.preventDefault();},{passive:false});
 document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preventDefault();},{passive:false});
 ['gesturestart','gesturechange','gestureend'].forEach(function(ev){document.addEventListener(ev,function(e){e.preventDefault();});});
@@ -135,7 +135,6 @@ var uiTries=0;
 var uiInterval=setInterval(function(){uiTries++;uiApplyAll();if(uiTries>240)clearInterval(uiInterval);},500);
 document.addEventListener('DOMContentLoaded',uiApplyAll);
 window.addEventListener('load',uiApplyAll);
-/* ===== v6.8: محرك الأصوات المولّد + بطاقة التحكم (مضمّنة) ===== */
 var SND_DEF={supervisor:{preset:'A',volume:0.9,repeat:true},driver:{preset:'B',volume:0.9,repeat:true},customer:{preset:'C',volume:0.8,repeat:false}};
 var SND_CFG=JSON.parse(JSON.stringify(SND_DEF));
 var sndCtx=null,sndUnlocked=false;
@@ -178,14 +177,38 @@ Promise.resolve(publishSettings('تحديث أصوات التنبيه')).then(fu
 }
 });
 }
-/* ===== v7.0: Web Push subscribe (admin) + تسجيل SW ===== */
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'});}catch(e){}}
 function admU8(b64){b64=b64.replace(/-/g,'+').replace(/_/g,'/');while(b64.length%4)b64+='=';var b=atob(b64);var u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
 function admSendCtx(){try{navigator.serviceWorker.ready.then(function(reg){if(reg.active)reg.active.postMessage({type:'PUSH_CTX',role:'admin',branch_id:null,order_number:null});});}catch(e){}}
 function admPostSub(s){var j=s.toJSON();fetch(API_BASE+'/api/push/subscribe',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'admin',branch_id:null,order_number:null,subscription:{endpoint:j.endpoint,keys:j.keys}})}).catch(function(){});admSendCtx();}
 function admPushSubscribe(){if(!('serviceWorker' in navigator)||!('PushManager' in window))return;admSendCtx();navigator.serviceWorker.ready.then(function(reg){var go=function(){if(Notification.permission!=='granted')return;reg.pushManager.getSubscription().then(function(ex){if(ex){admPostSub(ex);return;}fetch(API_BASE+'/api/push/vapid-public',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:admU8(j.publicKey)});}).then(function(s){admPostSub(s);}).catch(function(){});});};if(Notification.permission==='granted'){go();}else if(Notification.permission==='default'){Notification.requestPermission().then(function(p){if(p==='granted')go();});}}).catch(function(){});}
 document.addEventListener('pointerdown',function ap(){document.removeEventListener('pointerdown',ap);admPushSubscribe();},{once:true});
+/* ===== v7.1: بانرات الإذن الذكية ===== */
+function needPermBanner(){if(!('Notification' in window))return false;if(Notification.permission==='granted')return false;if(!('serviceWorker' in navigator)||!('PushManager' in window))return false;return true;}
+function isIOS(){return /iPad|iPhone|iPod/.test(navigator.userAgent)||((navigator.platform||'')==='MacIntel'&&(navigator.maxTouchPoints||0)>1);}
+function isStandalone(){try{if(window.matchMedia('(display-mode: standalone)').matches)return true;}catch(e){}return !!window.navigator.standalone;}
+function needIOSBanner(){return isIOS()&&!isStandalone();}
+function admBannerCSS(){return '<style>'+
+'#mkPushBanner,#mkIOSBanner{position:sticky;top:0;z-index:9999;display:flex;align-items:center;gap:.7rem;padding:.7rem .9rem;background:linear-gradient(135deg,#e0912f,#f2b95f);color:#3b1d0a;font-family:Cairo,system-ui,sans-serif;font-weight:900;font-size:.88rem;box-shadow:0 2px 10px rgba(0,0,0,.15);flex-wrap:wrap}'+
+'#mkPushBanner .ico,#mkIOSBanner .ico{font-size:1.4rem;flex:0 0 auto}'+
+'#mkPushBanner .txt,#mkIOSBanner .txt{flex:1;min-width:140px;line-height:1.5}'+
+'#mkPushBanner .txt small,#mkIOSBanner .txt small{display:block;font-size:.7rem;font-weight:700;opacity:.85;margin-top:.15rem}'+
+'#mkPushBanner button,#mkIOSBanner button{border:none;border-radius:50px;padding:.5rem 1rem;font-family:inherit;font-weight:900;font-size:.8rem;cursor:pointer;flex:0 0 auto}'+
+'#mkPushBanner .mkBtn{background:#3b1d0a;color:#f2b95f}'+
+'#mkPushBanner .mkX{background:transparent;color:#3b1d0a;padding:.3rem .6rem;font-size:1rem}'+
+'#mkIOSBanner .mkBtn{background:#3b1d0a;color:#f2b95f}'+
+'#mkIOSBanner .mkX{background:transparent;color:#3b1d0a;padding:.3rem .6rem;font-size:1rem}'+
+'</style>';}
+function admInjectPermBanner(){if(el('mkPushBanner'))return;var d=document.createElement('div');d.id='mkPushBanner';d.innerHTML=admBannerCSS()+'<span class="ico">🔔</span><div class="txt"><span>فعّل إشعارات الطلبات</span><small>لتصلك تحديثات الطلب حتى لو أغلقت الصفحة</small></div><button class="mkBtn" id="mkPushGo">تفعيل</button><button class="mkX" id="mkPushX" title="لاحقاً">✕</button>';var host=document.body;if(host.firstChild)host.insertBefore(d,host.firstChild);else host.appendChild(d);
+el('mkPushGo').addEventListener('click',function(){Notification.requestPermission().then(function(p){if(p==='granted'){admPushSubscribe();if(el('mkPushBanner'))el('mkPushBanner').remove();}else if(p==='denied'){var t=el('mkPushBanner');if(t)t.querySelector('.txt').innerHTML='<span>الإشعارات محجوبة — فعّلها من إعدادات المتصفح</span><small>⚙️ إعدادات الموقع ← الإشعارات ← سماح</small>';}});});
+el('mkPushX').addEventListener('click',function(){try{sessionStorage.setItem('mk_push_dismissed','1');}catch(e){}if(el('mkPushBanner'))el('mkPushBanner').remove();});}
+function admInjectIOSBanner(){if(el('mkIOSBanner'))return;var d=document.createElement('div');d.id='mkIOSBanner';d.innerHTML=admBannerCSS()+'<span class="ico">📱</span><div class="txt"><span>أضف التطبيق للشاشة الرئيسية</span><small>لوصول الإشعارات وأنت خارج التطبيق</small></div><button class="mkBtn" id="mkIOSHow">كيف؟</button><button class="mkX" id="mkIOSX">✕</button>';var host=document.body;if(host.firstChild)host.insertBefore(d,host.firstChild);else host.appendChild(d);
+el('mkIOSHow').addEventListener('click',function(){alert('1️⃣ اضغط زر المشاركة ↗️ في أسفل Safari\n2️⃣ اختر "إضافة إلى الشاشة الرئيسية"\n3️⃣ ثم فعّل الإشعارات من إعدادات الهاتف ← Safari ← الإشعارات ← سماح');});
+el('mkIOSX').addEventListener('click',function(){try{sessionStorage.setItem('mk_ios_dismissed','1');}catch(e){}if(el('mkIOSBanner'))el('mkIOSBanner').remove();});}
+function admEnsureBanners(){if(document.readyState==='loading')return;var permOk=needPermBanner()&&!sessionStorage.getItem('mk_push_dismissed');var iosOk=needIOSBanner()&&!sessionStorage.getItem('mk_ios_dismissed');if(permOk&&!el('mkPushBanner'))admInjectPermBanner();if(!permOk&&el('mkPushBanner'))el('mkPushBanner').remove();if(iosOk&&!el('mkIOSBanner'))admInjectIOSBanner();if(!iosOk&&el('mkIOSBanner'))el('mkIOSBanner').remove();}
+if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',admEnsureBanners);}else{admEnsureBanners();}
+setInterval(admEnsureBanners,1500);
 var _loadAllOrig=loadAll;
 loadAll=async function(){var r=await _loadAllOrig();migrateBanners();ensureV15Cards();renderBannersAdmin();LAST_MENU=JSON.parse(JSON.stringify(STATE.MENU));LAST_SETTINGS=JSON.parse(JSON.stringify(STATE.SETTINGS));uiApplyAll();renderTrash();try{uiRetranslate();}catch(e){}return r;};
 (function boot(){try{CFG=JSON.parse(sessionStorage.getItem('mk_admin')||'null');}catch(e){CFG=null;}if(CFG){loadAll().catch(function(e){if(e&&e.http===401||e&&e.http===403){showRenew();}});}})();
-/* ===== END admin-core.js (v7.0) ===== */
+/* ===== END admin-core.js (v7.1) ===== */
