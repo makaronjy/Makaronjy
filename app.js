@@ -1,4 +1,4 @@
-/* ===== app.js v17.1 — v17.0 + خطاف اشتراك Push عند نجاح الطلب ===== */
+/* ===== app.js v17.2 — v17.1 +soon/openInfoModal +إزالة القلب العائم ===== */
 (function(){
   if(window.MENU && window.APP_SETTINGS) return;
   try{
@@ -57,6 +57,7 @@ function closeByType(t){
   else if(t==='toast') hideActionToast();
   else if(t==='featured') closeFeatured();
   else if(t==='ad') closeAd();
+  else if(t==='info') closeInfoModal();
   else if(t==='closed') closeClosedNotice();
   else if(t==='sheet') closeSheet();
   else if(t==='welcome'){
@@ -70,7 +71,6 @@ document.addEventListener('DOMContentLoaded', pushGuard);
 window.addEventListener('load', pushGuard);
 window.addEventListener('pageshow', pushGuard);
 function el(id){ return document.getElementById(id); }
-/* ===== v17.1: خطاف اشتراك Push عند نجاح إنشاء الطلب ===== */
 (function(){
   var _fetch = window.fetch;
   if(!_fetch) return;
@@ -1083,6 +1083,7 @@ function closeDetail(){
 }
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape' && adShown()){ closeAd(); return; }
+  if(e.key==='Escape' && infoShown()){ closeInfoModal(); return; }
   if(e.key==='Escape' && confirmShown()){ resolveConfirm(false); return; }
   if(e.key==='Escape' && installSheet.classList.contains('show')){ closeSheet(); return; }
   if(e.key==='Escape' && closedShown()){ closeClosedNotice(); return; }
@@ -1106,7 +1107,7 @@ window.addEventListener('popstate', ()=>{
     return;
   }
   guardOn = false;
-  const anyOverlay = welcomeShown() || sheetShown() || drawerShown() || featuredShown() || adShown() || gateShown() || closedShown() || detailShown() || actionToastShown() || el('favSheet').classList.contains('show') || el('slotPicker').classList.contains('show') || confirmShown();
+  const anyOverlay = welcomeShown() || sheetShown() || drawerShown() || featuredShown() || adShown() || infoShown() || gateShown() || closedShown() || detailShown() || actionToastShown() || el('favSheet').classList.contains('show') || el('slotPicker').classList.contains('show') || confirmShown();
   if(anyOverlay){
     goHome();
     pushGuard();
@@ -1602,7 +1603,6 @@ function deleteFav(i){
   updateFavBadge();
   toast(tt('favDeleted','تم حذف الوجبة','Meal deleted'));
 }
-el('favFab').addEventListener('click', openFavSheet);
 el('saveFavBtn').addEventListener('click', openSlotPicker);
 document.querySelectorAll('#slotBtns .slot-btn').forEach(b => {
   b.addEventListener('click', () => saveFavToSlot(+b.dataset.slot));
@@ -1845,6 +1845,44 @@ function openFavsFromMenu(){
   closeSideMenu();
   openFavSheet();
 }
+function soon(){ toast(tt('soon','قريباً 🚧','Coming soon 🚧')); }
+const INFO_DEFAULTS = {
+  about:{ar:'مكرونجي — مطعم مكرونة بطعم لا يُقاوم. نقدم باستا طازجة يومياً بمكونات عالية الجودة.',en:'Makaronjy — pasta with an irresistible taste. Fresh pasta daily with high-quality ingredients.'},
+  contact:{ar:'تواصل معنا عبر واتساب أو وسائل التواصل الاجتماعي.',en:'Contact us via WhatsApp or social media.'},
+  privacy:{ar:'سياسة الخصوصية والشروط: نحترم خصوصيتك ولا نشارك بياناتك مع أطراف ثالثة. باستخدامك التطبيق فإنك توافق على شروط الاستخدام.',en:'Privacy & Terms: We respect your privacy and do not share your data with third parties. By using the app you agree to the terms of use.'}
+};
+function infoTexts(){
+  const s = (S() && S().info) || {};
+  const get = (k)=>{
+    const ar = s[k+'Ar'] || INFO_DEFAULTS[k].ar;
+    const en = s[k+'En'] || INFO_DEFAULTS[k].en;
+    return (currentLang==='ar') ? ar : en;
+  };
+  return {about:get('about'), contact:get('contact'), privacy:get('privacy')};
+}
+function ensureInfoModal(){
+  if(el('infoModal')) return el('infoModal');
+  const d = document.createElement('div');
+  d.id = 'infoModal'; d.className = 'ad-modal';
+  d.innerHTML = `<div class="ad-card"><button class="ad-close" id="infoClose">✕</button><div class="ad-body"><h4 class="ad-title" id="infoTitle"></h4><p class="ad-text" id="infoText" style="white-space:pre-line;text-align:start"></p><button class="ad-btn" id="infoOk">${tt('confirm','حسناً','OK')}</button></div></div>`;
+  document.body.appendChild(d);
+  el('infoClose').addEventListener('click', closeInfoModal);
+  el('infoOk').addEventListener('click', closeInfoModal);
+  d.addEventListener('click', e=>{ if(e.target===d) closeInfoModal(); });
+  return d;
+}
+function infoShown(){ const d = el('infoModal'); return !!d && d.classList.contains('show'); }
+function openInfoModal(kind){
+  closeSideMenu();
+  ensureInfoModal();
+  const titles = {about:tt('sideAbout','من نحن','About us'), contact:tt('sideContact','تواصل معنا','Contact us'), privacy:tt('sidePrivacy','سياسة الخصوصية والشروط','Privacy & Terms')};
+  const txt = infoTexts();
+  el('infoTitle').textContent = titles[kind] || titles.about;
+  el('infoText').textContent = txt[kind] || txt.about;
+  el('infoModal').classList.add('show');
+  pushOverlay('info');
+}
+function closeInfoModal(){ const d = el('infoModal'); if(d) d.classList.remove('show'); settleOverlay('info'); }
 function searchModeOn(){
   const sr = el('stickyRow');
   return !!sr && sr.classList.contains('searching');
@@ -2327,6 +2365,7 @@ function goHome(){
   if(searchModeOn()) closeSearchMode();
   if(actionToastShown()) hideActionToast();
   if(adShown()) closeAd();
+  if(infoShown()) closeInfoModal();
   if(closedShown()) closeClosedNotice();
   if(detailShown()) closeDetail();
   if(el('favSheet').classList.contains('show')) closeFavSheet();
@@ -2381,4 +2420,4 @@ function goHome(){
     })();
   }
 })();
-/* ===== END app.js (v17.1) ===== */
+/* ===== END app.js (v17.2) ===== */
